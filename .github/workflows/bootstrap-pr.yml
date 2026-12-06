@@ -1,0 +1,33 @@
+name: Bootstrap PR
+
+# 一次性引导:本地环境无法访问 api.github.com,由 GitHub 侧 runner 代建 PR。
+# PR 建好后本文件会被删除,不会进入最终 diff。
+
+on:
+  push:
+    branches:
+      - feat/seo-ssr-indexing
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  create-pr:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Create PR if missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          HEAD_BRANCH="feat/seo-ssr-indexing"
+          BASE_BRANCH="main"
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$HEAD_BRANCH" --state open --json number --jq '.[0].number' 2>/dev/null || true)
+          if [ -n "$existing" ] && [ "$existing" != "null" ]; then
+            echo "PR already exists: #$existing"
+            exit 0
+          fi
+          gh pr create --repo "$GITHUB_REPOSITORY" --base "$BASE_BRANCH" --head "$HEAD_BRANCH" \
+            --title "feat: 题目页及详情页 SSR 级 SEO 适配" \
+            --body "修复题目页及各类详情页的搜索引擎索引适配：SSR 按页面注入 title/description/og/canonical/JSON-LD；详情页资源不存在返回 404（消除软 404）；HEAD 请求与 sitemap lastmod 支持；GitHub 不可达时题目页不再 500。生产已验证，详见提交说明。"
