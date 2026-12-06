@@ -14,16 +14,24 @@ interface Env {
 
 export async function fetchTestcases(env: Env, slug: string): Promise<Testcase[]> {
   const filePath = `testcases/${slug}.json`;
-  const response = await fetchWithTimeout(
-    `https://api.github.com/repos/${env.JUDGE_REPO}/contents/${filePath}`,
-    {
-      headers: {
-        Authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        Accept: 'application/vnd.github.v3.raw',
-        'User-Agent': 'OJ-System',
-      },
-    }
-  );
+  let response: Response;
+  try {
+    response = await fetchWithTimeout(
+      `https://api.github.com/repos/${env.JUDGE_REPO}/contents/${filePath}`,
+      {
+        headers: {
+          Authorization: `Bearer ${env.GITHUB_TOKEN}`,
+          Accept: 'application/vnd.github.v3.raw',
+          'User-Agent': 'OJ-System',
+        },
+      }
+    );
+  } catch (e) {
+    // GitHub 不可达(网络/TLS/限流)时不要让整个题目页 500:
+    // 样例退化为空,题目其余信息仍可正常访问;线上评审仍会因样例缺失失败。
+    console.error('GitHub testcase fetch error:', e);
+    return [];
+  }
 
   if (!response.ok) {
     if (response.status === 404) return [];

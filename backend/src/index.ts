@@ -179,26 +179,33 @@ app.get('/sitemap.xml', async (c) => {
   ];
 
   const [problems, blogs, solutions, discussions] = await Promise.all([
-    c.env.DB.prepare("SELECT slug FROM problems WHERE is_public = 1 ORDER BY id DESC LIMIT 500").all(),
-    c.env.DB.prepare("SELECT id FROM blogs WHERE status = 'published' ORDER BY id DESC LIMIT 500").all(),
-    c.env.DB.prepare("SELECT id FROM solutions WHERE review_status = 'approved' ORDER BY id DESC LIMIT 500").all(),
-    c.env.DB.prepare("SELECT id FROM discussions ORDER BY id DESC LIMIT 500").all(),
+    c.env.DB.prepare("SELECT slug, COALESCE(updated_at, created_at) AS modified FROM problems WHERE is_public = 1 ORDER BY id DESC LIMIT 500").all(),
+    c.env.DB.prepare("SELECT id, COALESCE(updated_at, created_at) AS modified FROM blogs WHERE status = 'published' ORDER BY id DESC LIMIT 500").all(),
+    c.env.DB.prepare("SELECT id, COALESCE(updated_at, created_at) AS modified FROM solutions WHERE review_status = 'approved' ORDER BY id DESC LIMIT 500").all(),
+    c.env.DB.prepare("SELECT id, COALESCE(updated_at, created_at) AS modified FROM discussions ORDER BY id DESC LIMIT 500").all(),
   ]);
 
   const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const url = (loc: string) =>
-    `  <url>\n    <loc>${esc(origin + loc)}</loc>\n  </url>`;
+  // SQLite DATETIME 是 'YYYY-MM-DD HH:MM:SS',ISO 是 'YYYY-MM-DDTHH:MM:SSZ';
+  // 两者都可直接取前 10 位作为 lastmod 的 W3C 日期。
+  const lastmod = (v: unknown): string => {
+    if (!v) return '';
+    const m = /^(\d{4}-\d{2}-\d{2})/.exec(String(v));
+    return m ? `\n    <lastmod>${m[1]}</lastmod>` : '';
+  };
+  const url = (loc: string, modified?: unknown, priority = '0.6', changefreq = 'weekly') =>
+    `  <url>\n    <loc>${esc(origin + loc)}</loc>${lastmod(modified)}\n    <changefreq>${changefreq}</changefreq>\n    <priority>${priority}</priority>\n  </url>`;
 
   const lines: string[] = [
     '<?xml version="1.0" encoding="UTF-8"?>',
     '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
   ];
-  for (const p of staticUrls) lines.push(url(p));
-  for (const r of (problems.results as any[])) lines.push(url(`/problems/${r.slug}`));
-  for (const r of (blogs.results as any[])) lines.push(url(`/blogs/${r.id}`));
-  for (const r of (solutions.results as any[])) lines.push(url(`/solutions/${r.id}`));
-  for (const r of (discussions.results as any[])) lines.push(url(`/discussions/${r.id}`));
-  lines.push(url('/announcements'));
+  for (const p of staticUrls) lines.push(url(p, undefined, '0.8', 'daily'));
+  for (const r of (problems.results as any[])) lines.push(url(`/problems/${r.slug}`, r.modified, '0.9', 'weekly'));
+  for (const r of (blogs.results as any[])) lines.push(url(`/blogs/${r.id}`, r.modified, '0.6', 'weekly'));
+  for (const r of (solutions.results as any[])) lines.push(url(`/solutions/${r.id}`, r.modified, '0.6', 'weekly'));
+  for (const r of (discussions.results as any[])) lines.push(url(`/discussions/${r.id}`, r.modified, '0.5', 'weekly'));
+  lines.push(url('/announcements', undefined, '0.5', 'daily'));
   lines.push('</urlset>');
 
   c.header('Content-Type', 'application/xml; charset=utf-8');
@@ -304,7 +311,7 @@ app.all('*', async (c) => {
     // Subsequent middleware observing `next()` returning (audit/cache-control)
     // would then crash with "ReadableStream is disturbed". Falling back to SPA
     // shell only makes sense for navigation GETs anyway.
-    if (request.method === 'GET') {
+    if (request.method === 'GET' || request.method === 'HEAD') {
       const indexResponse = await assets.fetch(
         new Request(new URL('/index.html', request.url).toString(), { method: 'GET' })
       );
