@@ -21,6 +21,7 @@ import { serializeSSRData, SSREnvelopeContext } from './ssr/hydrate';
 import { setLanguage } from './i18n';
 import { getSiteConfig } from './hooks/useSiteConfig';
 import { injectThemeAttributesIntoHtml } from './utils/siteTheme';
+import { buildSeoData, injectSeoIntoHead } from './ssr/seo';
 import type { SSRDataEnvelope } from './ssr/hydrate';
 
 export interface RenderResult {
@@ -134,6 +135,12 @@ export async function render(
     if (ssrTheme === 'dark' || ssrTheme === 'light') {
       withData = withData.replace('data-theme="dark"', `data-theme="${ssrTheme}"`);
     }
+    // 按页面注入 SEO 元信息:index.html 的 head 是站点级静态值,
+    // 客户端 useDocumentTitle 只在 useEffect 里改,爬虫拿不到页面级信息。
+    try {
+      const seo = buildSeoData(envelope, urlObj.origin);
+      withData = injectSeoIntoHead(withData, seo, getSiteConfig().site?.name || 'OJ System');
+    } catch { /* SEO 注入失败不影响页面渲染 */ }
     return withData.replace(
       /<div id="root"[^>]*><\/div>/,
       `<div id="root">${rootContent}</div>`,

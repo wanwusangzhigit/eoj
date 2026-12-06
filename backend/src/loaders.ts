@@ -976,10 +976,26 @@ export async function runPageLoader(
   // 之前直接把 loader 返回值赋给 page,导致 envelope.page 结构与 pageKey 解耦,
   // 前端 useSSRPage(pageKey) 总是返回 null,SSR 数据从未真正被消费过。
   const page: Record<string, unknown> = {};
+  // 详情页 loader 始终返回对象(内部数据可能为 null);关键字段缺失即视为
+  // 「资源不存在」,让 SSR 返回 404,避免搜索引擎收录大量 200 的软 404 页面。
+  const DETAIL_FIELDS: Record<string, string> = {
+    problemDetail: 'problem',
+    blogDetail: 'blog',
+    solutionDetail: 'solution',
+    discussionDetail: 'discussion',
+    ticketDetail: 'ticket',
+    contestDetail: 'contest',
+    customPage: 'page',
+  };
+  let status = 200;
   if (entry) {
     const loadData = await entry.load(ctx);
     if (loadData) {
       page[entry.pageKey] = loadData;
+      const field = DETAIL_FIELDS[entry.pageKey];
+      if (field && (loadData as Record<string, unknown>)[field] == null) {
+        status = 404;
+      }
     }
   }
 
@@ -989,6 +1005,6 @@ export async function runPageLoader(
       path: url.pathname,
       page,
     },
-    status: 200,
+    status,
   };
 }

@@ -68,18 +68,22 @@ async function readIndexHtml(c: Context<AppType>): Promise<string | null> {
 
 /**
  * 判断请求是否适合 SSR 渲染:
- * - 方法为 GET(POST/PUT 等不渲染页面)
+ * - 方法为 GET 或 HEAD(POST/PUT 等不渲染页面)。HEAD 常用于链接检查器/探活,
+ *   且一般不带 Accept: text/html,因此对 HEAD 放宽 Accept 要求,让它拿到与
+ *   GET 一致的状态码与响应头。
  * - Accept 头包含 text/html(浏览器导航;fetch 通常用 application/json)
  * - 不是 /api/* 路径
  * - 不是已知的静态资源后缀
  */
 export function shouldSSR(c: Context<AppType>): boolean {
-  if (c.req.method !== 'GET') return false;
+  const method = c.req.method;
+  if (method !== 'GET' && method !== 'HEAD') return false;
   const path = c.req.path;
   if (path.startsWith('/api/')) return false;
   if (/\.(js|css|png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf|map|webmanifest|txt|xml|json)$/.test(path)) {
     return false;
   }
+  if (method === 'HEAD') return true;
   const accept = c.req.header('Accept') || '';
   return accept.includes('text/html');
 }
@@ -89,8 +93,8 @@ export function shouldSSR(c: Context<AppType>): boolean {
  */
 export async function renderSSR(c: Context<AppType>, app: any): Promise<Response | null> {
   try {
-    // 1. 准备数据
-    const { envelope } = await runPageLoader(app as any, c.env, c.req.raw);
+    // 1. 准备数据(loader 会给出 404 等资源级状态)
+    const { envelope, status: loaderStatus } = await runPageLoader(app as any, c.env, c.req.raw);
 
     // 2. 读 index.html 模板
     const indexHtml = await readIndexHtml(c);
@@ -98,11 +102,13 @@ export async function renderSSR(c: Context<AppType>, app: any): Promise<Response
 
     // 3. SSR 渲染
     if (!envelope) return null;
-    const { html, status } = await render(
+    const { html, status: renderStatus } = await render(
       c.req.url,
       envelope as SSRDataEnvelope,
       indexHtml,
     );
+    // React 渲染出错(500)优先;否则采用 loader 判定的资源状态(如题目不存在→404)。
+    const status = renderStatus !== 200 ? renderStatus : loaderStatus;
 
     return new Response(html, {
       status,
