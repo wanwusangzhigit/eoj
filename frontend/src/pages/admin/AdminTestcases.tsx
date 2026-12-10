@@ -12,7 +12,7 @@ import {
 import JSZip from 'jszip';
 import '../Admin.css';
 // 复用团队测试数据面板的完整视觉规范(.team-testcase-panel 作用域样式)
-import '../Teams.css';
+import '../community/Teams.css';
 import { distributeScores } from '../../utils/testcaseScore';
 
 const SPJ_LANGUAGES = ['python', 'cpp', 'java', 'javascript', 'c', 'go', 'rust'];
